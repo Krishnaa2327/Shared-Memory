@@ -7,3 +7,4 @@ uuid
 requests
 axios
 google.generativeai
+supabase

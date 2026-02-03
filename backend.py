@@ -10,6 +10,17 @@ from contextlib import contextmanager
 
 app = FastAPI(title="Shared Memory API with SQLite")
 
+USE_SUPABASE = os.getenv("USE_SUPABASE", "false").lower() == "true"
+
+if USE_SUPABASE:
+    from storage_supabase import (
+        add_memory as sb_add,
+        list_memories as sb_list,
+        search_memories as sb_search,
+        update_memory as sb_update,
+        delete_memory as sb_delete
+    )
+
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
@@ -90,6 +101,10 @@ def row_to_dict(row):
 @app.post("/memory/add")
 async def add_memory(memory: Memory):
     import json
+
+    if USE_SUPABASE:
+        data = sb_add(memory)
+        return {"success": True, "memory": data}
     
     memory_id = f"mem_{uuid.uuid4().hex[:16]}"
     now = datetime.utcnow().isoformat()
@@ -117,6 +132,11 @@ async def add_memory(memory: Memory):
 # READ/SEARCH
 @app.get("/memory/search")
 async def search_memory(query: str, limit: int = 10):
+
+    if USE_SUPABASE:
+        data = sb_search(query, limit)
+        return {"success": True, "count": len(data), "memories": data}
+    
     query_lower = f"%{query.lower()}%"
     
     with get_db() as conn:
@@ -142,6 +162,11 @@ async def search_memory(query: str, limit: int = 10):
 # LIST
 @app.get("/memory/list")
 async def list_memories(project: Optional[str] = None, limit: int = 50):
+
+    if USE_SUPABASE:
+        data = sb_list(project, limit)
+        return {"success": True, "count": len(data), "memories": data}
+    
     with get_db() as conn:
         if project:
             cursor = conn.execute(
@@ -172,6 +197,10 @@ async def list_memories(project: Optional[str] = None, limit: int = 50):
 @app.put("/memory/update/{memory_id}")
 async def update_memory(memory_id: str, update: UpdateMemory):
     import json
+
+    if USE_SUPABASE:
+        sb_update(memory_id, update.content, update.tags)
+        return {"success": True}
     
     with get_db() as conn:
         # Check if memory exists
@@ -211,6 +240,11 @@ async def update_memory(memory_id: str, update: UpdateMemory):
 # DELETE
 @app.delete("/memory/delete/{memory_id}")
 async def delete_memory(memory_id: str):
+
+    if USE_SUPABASE:
+        sb_delete(memory_id)
+        return {"success": True}
+    
     with get_db() as conn:
         # Check if memory exists
         cursor = conn.execute('SELECT * FROM memories WHERE id = ?', (memory_id,))
