@@ -72,6 +72,16 @@ def init_db():
 @app.on_event("startup")
 async def startup_event():
     init_db()
+    
+    # Start the keep-alive script in the background
+    try:
+        import threading
+        import keep_alive
+        keep_alive_thread = threading.Thread(target=keep_alive.main, daemon=True)
+        keep_alive_thread.start()
+        print("[OK] Keep-alive background task started.")
+    except Exception as e:
+        print(f"[FAIL] Failed to start keep-alive background task: {e}")
 
 # Models
 class Memory(BaseModel):
