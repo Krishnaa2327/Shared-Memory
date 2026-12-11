@@ -9,6 +9,7 @@ from fastmcp.server.dependencies import get_access_token
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Mount
+from starlette.middleware.base import BaseHTTPMiddleware
 import backend
 
 BASE_URL = os.environ["PUBLIC_BASE_URL"].rstrip("/")
@@ -68,15 +69,17 @@ async def lifespan(app):
         async with mcp_app.lifespan(mcp_app):
             yield
 
-app = Starlette(routes=[*mcp_app.routes, Mount("/", backend.app)], lifespan=lifespan)
+mcp_app.router.routes.append(Mount("/", backend.app))
+app = Starlette(routes=[Mount("/", mcp_app)], lifespan=lifespan)
 
-@app.middleware("http")
 async def protect_rest(request, call_next):
     if request.url.path.rstrip("/") == "/memory" or request.url.path.startswith("/memory/"):
         supplied = request.headers.get("authorization", "")
         if not hmac.compare_digest(supplied.encode(), ("Bearer " + REST_KEY).encode()):
             return JSONResponse({"detail": "Authentication required"}, status_code=401)
     return await call_next(request)
+
+app.add_middleware(BaseHTTPMiddleware, dispatch=protect_rest)
 
 if __name__ == "__main__":
     import uvicorn
