@@ -61,3 +61,32 @@ def test_hosted_lifespan(hosted, monkeypatch):
     with TestClient(hosted.app) as client:
         assert client.get("/").status_code == 200
         assert client.get("/.well-known/oauth-authorization-server").status_code == 200
+
+def test_delete_memory(hosted, monkeypatch):
+    monkeypatch.setattr(hosted, "get_access_token", lambda: SimpleNamespace(claims={"login": "Krishnaa2327"}))
+    async def check():
+        first = await hosted.request_api("POST", "/memory/add", json={"project": "test", "content": "delete target"})
+        second = await hosted.request_api("POST", "/memory/add", json={"project": "test", "content": "keep target"})
+        memory_id = first["memory"]["id"]
+        with pytest.raises(ValueError):
+            await hosted.delete_memory_by_id(memory_id)
+        with pytest.raises(ValueError):
+            await hosted.delete_memory_by_id("../other", True)
+        result = await hosted.delete_memory_by_id(memory_id, True)
+        assert result["success"] is True
+        remaining = await hosted.request_api("GET", "/memory/list")
+        assert [m["id"] for m in remaining["memories"]] == [second["memory"]["id"]]
+        monkeypatch.setattr(hosted, "get_access_token", lambda: SimpleNamespace(claims={"login": "someone-else"}))
+        with pytest.raises(PermissionError):
+            await hosted.delete_memory_by_id(second["memory"]["id"], True)
+    asyncio.run(check())
+
+def test_delete_tool_metadata(hosted):
+    from fastmcp import Client
+    async def check():
+        async with Client(hosted.mcp) as client:
+            tools = await client.list_tools()
+        tool = next(t for t in tools if t.name == "delete_memory")
+        assert tool.annotations.destructiveHint is True
+        assert tool.annotations.readOnlyHint is False
+    asyncio.run(check())
