@@ -1,3 +1,4 @@
+import re
 import hmac
 import os
 from contextlib import asynccontextmanager
@@ -60,6 +61,20 @@ async def add_memory(project: str, content: str, tags: list[str] | None = None) 
     if not project.strip() or not content.strip():
         raise ValueError("project and content cannot be empty")
     return await request_api("POST", "/memory/add", json={"project": project.strip(), "content": content.strip(), "tags": tags or []})
+
+
+async def delete_memory_by_id(memory_id: str, confirmed: bool = False) -> dict:
+    require_owner()
+    if not confirmed:
+        raise ValueError("Deletion is permanent. Obtain the user's confirmation, then set confirmed=true.")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", memory_id):
+        raise ValueError("Use the exact memory ID returned by search_memory.")
+    return await request_api("DELETE", "/memory/delete/" + memory_id)
+
+@mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False})
+async def delete_memory(memory_id: str, confirmed: bool = False) -> dict:
+    """Permanently delete one memory by its exact ID. Search first to identify it and obtain user confirmation. Set confirmed=true only after confirmation. Never guess an ID or delete unrelated memories."""
+    return await delete_memory_by_id(memory_id, confirmed)
 
 mcp_app = mcp.http_app(path="/mcp")
 
