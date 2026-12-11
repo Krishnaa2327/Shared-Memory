@@ -55,3 +55,9 @@ def test_owner_restriction(hosted, monkeypatch):
     monkeypatch.setattr(hosted, "get_access_token", lambda: SimpleNamespace(claims={"login": "Krishnaa2327"}))
     assert hosted.require_owner() is None
     assert asyncio.run(hosted.request_api("GET", "/memory/list"))["success"] is True
+
+def test_hosted_lifespan(hosted, monkeypatch):
+    monkeypatch.setattr(hosted.backend.app.router, "on_startup", [])
+    with TestClient(hosted.app) as client:
+        assert client.get("/").status_code == 200
+        assert client.get("/.well-known/oauth-authorization-server").status_code == 200
