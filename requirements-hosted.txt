@@ -1,0 +1,6 @@
+fastmcp>=3.2.4,<4
+fastapi
+uvicorn
+httpx
+requests
+python-dotenv
