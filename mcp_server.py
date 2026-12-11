@@ -23,7 +23,10 @@ mcp = FastMCP(
 )
 
 async def api_request(method: str, path: str, **kwargs) -> dict:
-    async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as client:
+    headers = {}
+    if os.environ.get("MEMORY_API_KEY"):
+        headers["Authorization"] = "Bearer " + os.environ["MEMORY_API_KEY"]
+    async with httpx.AsyncClient(timeout=30.0, follow_redirects=False, headers=headers) as client:
         response = await client.request(method, f"{API_URL}{path}", **kwargs)
         response.raise_for_status()
         return response.json()

@@ -4,6 +4,10 @@ import axios from "axios";
 // const BASE_URL = "http://127.0.0.1:8000";
 const BASE_URL = "https://shared-memory.onrender.com";
 
+if (process.env.MEMORY_API_KEY) {
+  axios.defaults.headers.common.Authorization = `Bearer ${process.env.MEMORY_API_KEY}`;
+}
+
 console.error("MCP Shared Memory Server starting...");
 
 // Send JSON-RPC message
