@@ -1,0 +1,83 @@
+import hmac
+import os
+from contextlib import asynccontextmanager
+
+import httpx
+from fastmcp import FastMCP
+from fastmcp.server.auth.providers.github import GitHubProvider
+from fastmcp.server.dependencies import get_access_token
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse
+from starlette.routing import Mount
+import backend
+
+BASE_URL = os.environ["PUBLIC_BASE_URL"].rstrip("/")
+REST_KEY = os.environ["MEMORY_API_KEY"]
+OWNER = os.environ.get("GITHUB_ALLOWED_LOGIN", "Krishnaa2327").casefold()
+if len(REST_KEY) < 32:
+    raise RuntimeError("MEMORY_API_KEY must contain at least 32 characters")
+
+auth = GitHubProvider(
+    client_id=os.environ["GITHUB_CLIENT_ID"],
+    client_secret=os.environ["GITHUB_CLIENT_SECRET"],
+    base_url=BASE_URL,
+    redirect_path="/auth/callback",
+    jwt_signing_key=os.environ["JWT_SIGNING_KEY"],
+)
+mcp = FastMCP(
+    "shared-memory",
+    auth=auth,
+    instructions="Search memories when relevant. Save only when the user asks to remember or store information.",
+)
+
+def require_owner():
+    token = get_access_token()
+    if token is None or str(token.claims.get("login", "")).casefold() != OWNER:
+        raise PermissionError("This memory server is restricted to its owner")
+
+async def request_api(method, path, **kwargs):
+    require_owner()
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=backend.app),
+        base_url="http://internal",
+        timeout=30,
+    ) as client:
+        response = await client.request(method, path, **kwargs)
+        response.raise_for_status()
+        return response.json()
+
+@mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": False})
+async def search_memory(query: str, limit: int = 10) -> dict:
+    """Search the owner's saved memories by text, project, or tag."""
+    if not query.strip():
+        raise ValueError("query cannot be empty")
+    return await request_api("GET", "/memory/search", params={"query": query, "limit": max(1, min(limit, 50))})
+
+@mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False})
+async def add_memory(project: str, content: str, tags: list[str] | None = None) -> dict:
+    """Save information when the owner explicitly asks to remember it."""
+    if not project.strip() or not content.strip():
+        raise ValueError("project and content cannot be empty")
+    return await request_api("POST", "/memory/add", json={"project": project.strip(), "content": content.strip(), "tags": tags or []})
+
+mcp_app = mcp.http_app(path="/mcp")
+
+@asynccontextmanager
+async def lifespan(app):
+    async with backend.app.router.lifespan_context(backend.app):
+        async with mcp_app.lifespan(mcp_app):
+            yield
+
+app = Starlette(routes=[*mcp_app.routes, Mount("/", backend.app)], lifespan=lifespan)
+
+@app.middleware("http")
+async def protect_rest(request, call_next):
+    if request.url.path.rstrip("/") == "/memory" or request.url.path.startswith("/memory/"):
+        supplied = request.headers.get("authorization", "")
+        if not hmac.compare_digest(supplied.encode(), ("Bearer " + REST_KEY).encode()):
+            return JSONResponse({"detail": "Authentication required"}, status_code=401)
+    return await call_next(request)
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
